@@ -33,7 +33,10 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 ## Tính năng
 
 - Thêm cùng một từ với nhiều định nghĩa; mỗi mục từ + định nghĩa có bộ đếm và ngưỡng xóa riêng.
+- Mỗi định nghĩa có thể có nghĩa tiếng Việt riêng; sau câu ôn, ứng dụng hiện nghĩa tiếng Việt trước định nghĩa nếu người dùng đã nhập.
+- Các mục cũ chưa có trường nghĩa tiếng Việt sẽ để trống cho đến khi bạn bổ sung ở **Quản lý kho → Chỉnh sửa**.
 - Thêm phrasal verbs trong màn riêng, gồm cụm, định nghĩa, một hoặc nhiều từ nối và ngưỡng xóa riêng cho từng định nghĩa.
+- Trang **Quản lý kho** cho phép sửa hoặc xóa từng định nghĩa từ vựng và từng phrasal verb, kể cả các mục trùng từ/cụm.
 - Chọn ôn riêng từ vựng, riêng phrasal verbs hoặc cả hai kho. Khi chọn ôn từ nối, ứng dụng lấy các mục phrasal verbs.
 - Ôn định nghĩa bằng cách nối cặp, xem định nghĩa rồi nhập từ/cụm, hoặc trắc nghiệm bốn lựa chọn.
 - Ôn từ nối bằng cách nối phrasal verb với connector, xem phrasal verb rồi nhập connector, hoặc trắc nghiệm bốn connector không trùng nhau.
@@ -43,7 +46,8 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 - Nếu hai phrasal verbs trong cùng lượt có cùng động từ chính, ứng dụng hiện thêm định nghĩa cạnh mỗi cụm để phân biệt.
 - Trong một lượt ôn theo định nghĩa, mỗi định nghĩa chỉ được chọn tối đa một lần, kể cả khi định nghĩa giống nhau xuất hiện ở nhiều mục.
 - Một connector có thể ghép với nhiều phrasal verbs; câu trả lời được chấp nhận nếu khớp bất kỳ từ nối nào đã lưu cho cụm.
-- Ở kiểu nhập và trắc nghiệm, đáp án đúng hiện rõ khoảng 1,5 giây rồi tự chuyển; đáp án sai hiện lời giải và chờ bấm **Tiếp theo**, không tăng bộ đếm. Các kiểu ôn dùng chung bộ đếm của đúng mục nghĩa/cụm.
+- Sau mỗi câu ôn, ứng dụng hiện nghĩa tiếng Việt riêng của mục rồi đến định nghĩa; bỏ qua dòng nghĩa Việt nếu để trống. Câu đúng có nghĩa Việt giữ đáp án 3,5 giây để đọc, câu đúng chưa có bản dịch giữ 1,5 giây; câu sai hiện lời giải và chờ bấm **Tiếp theo**, không tăng bộ đếm.
+- Trang **Quản lý kho** có ô tìm kiếm và nút sửa/xóa riêng cho từng định nghĩa hoặc phrasal verb. Khi sửa, bộ đếm đúng hiện tại được giữ nguyên.
 - Cần ít nhất 2 mục đã lưu trong hai kho để vào phần ôn. Trắc nghiệm định nghĩa cần 4 đáp án khác nhau; trắc nghiệm connector cần 4 từ nối khác nhau.
 - Từ và thiết lập luôn được lưu cục bộ; sau khi cấu hình Supabase và đăng nhập, kho được đồng bộ theo tài khoản giữa trình duyệt máy tính và điện thoại. Bản Python độc lập chưa tự đồng bộ cloud.
 - Để đưa từ máy tính sang Android, chép file `E:\Tuan\Apps\TuVungTiengAnh\vocabulary.json` vào điện thoại (ví dụ thư mục Downloads), rồi dùng nút **Nhập kho từ** và chọn file đó.
@@ -52,11 +56,11 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 ## Các file chính
 
 - `index.html`: khung ứng dụng và metadata cài đặt.
-- `styles.css`: giao diện ưu tiên màn hình cảm ứng và điện thoại nhỏ.
-- `app.js`: lưu hai kho dữ liệu, đăng nhập/đồng bộ Supabase, thêm từ vựng/phrasal verbs, xử lý các dạng luyện tập và nhập/xuất JSON.
+- `styles.css`: màu sắc, bố cục, thẻ nội dung và nút được tối ưu cho máy tính lẫn màn hình điện thoại.
+- `app.js`: lưu hai kho dữ liệu, nghĩa tiếng Việt riêng theo mục, đăng nhập/đồng bộ Supabase, quản lý sửa/xóa, xử lý các dạng luyện tập và nhập/xuất JSON.
 - `cloud-config.js`: chứa URL dự án và khóa công khai của Supabase; điền cấu hình trước khi đăng tải website.
 - `initial-data.js`: bộ dữ liệu khởi tạo được sao chép từ `TuVungTiengAnh/vocabulary.json`; nạp một lần trên thiết bị mới nếu kho cục bộ đang trống. Khi đăng nhập tài khoản đã có kho cloud, dữ liệu cloud được ưu tiên.
 - `supabase_setup.sql`: tạo bảng dữ liệu và chính sách RLS giới hạn mỗi tài khoản vào kho của chính mình.
 - `manifest.webmanifest`: tên, màu và icon khi cài lên màn hình chính.
-- `service-worker.js`: lưu file giao diện để dùng ngoại tuyến; phiên bản cache v10 để thiết bị nhận giao diện, kho từ khởi tạo và tính năng mới.
+- `service-worker.js`: lưu file giao diện để dùng ngoại tuyến; phiên bản cache v12 để thiết bị nhận giao diện và tính năng mới.
 - `generate_icons.py`: mã nguồn tạo hai icon PNG bằng thư viện chuẩn Python.
