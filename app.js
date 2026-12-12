@@ -994,18 +994,16 @@ function matchFeedbackHtml(review) {
   </section>`;
 }
 
-// Hiện đáp án trong một khung riêng; câu sai chờ nút Tiếp theo, câu đúng chờ tự chuyển.
+// Hiện đáp án trong một khung riêng; mọi câu đều chờ người học bấm Câu tiếp theo.
 function answerFeedbackHtml(review, question) {
   const feedback = review.feedback;
   const statusClass = feedback.correct ? "correct" : "incorrect";
   const title = feedback.correct ? "✓ Trả lời đúng" : "Đáp án đúng";
-  const holdLabel = question.vietnamese_meaning ? "3,5 giây" : "1,5 giây";
   const resultNote = feedback.correct
     ? "Đã tính đúng " + feedback.count + "/" + feedback.target + " lần."
       + (feedback.deleted ? " Mục này đã đạt ngưỡng xóa." : "")
-      + ` Chuyển câu sau khoảng ${holdLabel}.`
     : "Câu này được bỏ qua và không cộng lần đúng.";
-  const nextButton = feedback.correct ? "" : "<button class=\"button button-primary\" data-action=\"next-question\" type=\"button\">Tiếp theo</button>";
+  const nextButton = "<button class=\"button button-primary\" data-action=\"next-question\" type=\"button\">Câu tiếp theo</button>";
   return "<section class=\"card answer-feedback " + statusClass + "\" role=\"status\">"
     + "<div class=\"answer-feedback-title\">" + title + "</div>"
     + "<div class=\"answer-feedback-details\">" + answerDetailsHtml(question, review.focus) + "</div>"
@@ -1223,7 +1221,7 @@ function finishQuestion() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-// Hiện phản hồi; câu đúng tự chuyển sau 1,5 giây, câu sai chờ nút Tiếp theo.
+// Hiện phản hồi và chờ nút Câu tiếp theo cho cả câu đúng lẫn câu sai.
 function showQuestionFeedback(question, correct, progress = null) {
   const review = state.review;
   review.feedback = {
@@ -1233,19 +1231,6 @@ function showQuestionFeedback(question, correct, progress = null) {
     deleted: progress?.deleted ?? false,
   };
   render();
-  if (correct) {
-    // Có nghĩa tiếng Việt thì giữ đáp án lâu hơn để người học kịp đọc cả hai dòng.
-    const feedbackDelay = question.vietnamese_meaning ? 3500 : 1500;
-    // Chỉ chuyển nếu người dùng vẫn đang xem đúng câu đã trả lời.
-    const answeredQuestionId = question.id;
-    window.setTimeout(() => {
-      if (state.review === review
-        && review.questions[0]?.id === answeredQuestionId
-        && review.feedback?.correct) {
-        finishQuestion();
-      }
-    }, feedbackDelay);
-  }
 }
 
 // So sánh hai lựa chọn; connector trùng có thẻ riêng, còn sai thì bỏ qua không cộng tiến độ.
@@ -1444,8 +1429,8 @@ appRoot.addEventListener("click", (event) => {
   } else if (action === "choose-option") {
     submitChoiceAnswer(button.dataset.option);
   } else if (action === "next-question") {
-    // Câu sai chỉ rời màn hình khi người học đã xem đáp án và bấm nút này.
-    if (state.review?.feedback && !state.review.feedback.correct) finishQuestion();
+    // Câu đúng và sai đều chỉ chuyển tiếp sau khi người học bấm nút này.
+    if (state.review?.feedback) finishQuestion();
   } else if (action === "sync-cloud") {
     syncCloudNow();
   } else if (action === "load-cloud" || action === "upload-local") {
