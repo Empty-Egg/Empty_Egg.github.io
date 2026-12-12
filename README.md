@@ -47,6 +47,7 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 - Trong một lượt ôn theo định nghĩa, mỗi định nghĩa chỉ được chọn tối đa một lần, kể cả khi định nghĩa giống nhau xuất hiện ở nhiều mục.
 - Một connector có thể ghép với nhiều phrasal verbs; câu trả lời được chấp nhận nếu khớp bất kỳ từ nối nào đã lưu cho cụm.
 - Sau mỗi câu ôn, ứng dụng hiện nghĩa tiếng Việt riêng của mục rồi đến định nghĩa; bỏ qua dòng nghĩa Việt nếu để trống. Cả câu đúng lẫn câu sai đều giữ lời giải trên màn hình đến khi người học bấm **Câu tiếp theo**; không còn tự chuyển theo thời gian. Câu sai không tăng bộ đếm đúng.
+- Từ vựng được tự viết hoa ký tự đầu khi nạp kho, thêm mới hoặc chỉnh sửa; phần còn lại của từ được giữ nguyên.
 - Trang **Quản lý kho** có ô tìm kiếm và nút sửa/xóa riêng cho từng định nghĩa hoặc phrasal verb. Khi sửa, bộ đếm đúng hiện tại được giữ nguyên.
 - Cần ít nhất 2 mục đã lưu trong hai kho để vào phần ôn. Trắc nghiệm định nghĩa cần 4 đáp án khác nhau; trắc nghiệm connector cần 4 từ nối khác nhau.
 - Từ và thiết lập luôn được lưu cục bộ; sau khi cấu hình Supabase và đăng nhập, kho được đồng bộ theo tài khoản giữa trình duyệt máy tính và điện thoại. Bản Python độc lập chưa tự đồng bộ cloud.
@@ -62,5 +63,5 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 - `initial-data.js`: bộ dữ liệu khởi tạo được sao chép từ `TuVungTiengAnh/vocabulary.json`; nạp một lần trên thiết bị mới nếu kho cục bộ đang trống. Khi đăng nhập tài khoản đã có kho cloud, dữ liệu cloud được ưu tiên.
 - `supabase_setup.sql`: tạo bảng dữ liệu và chính sách RLS giới hạn mỗi tài khoản vào kho của chính mình.
 - `manifest.webmanifest`: tên, màu và icon khi cài lên màn hình chính.
-- `service-worker.js`: lưu file giao diện để dùng ngoại tuyến; phiên bản cache v13 để thiết bị nhận giao diện và tính năng mới.
+- `service-worker.js`: lưu file giao diện để dùng ngoại tuyến; phiên bản cache v14 để thiết bị nhận giao diện và tính năng mới.
 - `generate_icons.py`: mã nguồn tạo hai icon PNG bằng thư viện chuẩn Python.

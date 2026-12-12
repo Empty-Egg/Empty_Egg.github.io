@@ -20,6 +20,14 @@ function wordKey(value) {
   return String(value ?? "").trim().normalize("NFC").toLocaleLowerCase();
 }
 
+// Viết hoa ký tự đầu của từ vựng để các mục trong kho hiển thị đồng đều.
+function capitalizeInitial(value) {
+  const characters = Array.from(String(value ?? "").trim());
+  if (!characters.length) return "";
+  characters[0] = characters[0].toLocaleUpperCase("en-US");
+  return characters.join("");
+}
+
 // Chuyển giá trị thành số nguyên dương an toàn.
 function positiveInteger(value, fallback) {
   const parsed = Number.parseInt(value, 10);
@@ -61,7 +69,7 @@ function normalizeData(raw) {
   const words = Array.isArray(raw?.words)
     ? raw.words.flatMap((item) => {
         if (!item || typeof item !== "object") return [];
-        const word = String(item.word ?? "").trim();
+        const word = capitalizeInitial(item.word);
         const definition = String(item.definition ?? "").trim();
         if (!word || !definition) return [];
         const countValue = Number.parseInt(item.correct_count, 10);
@@ -739,7 +747,7 @@ function renderAddScreen() {
     ${noticeHtml()}
     <form class="card data-form" id="add-form" autocomplete="off">
       <div class="field"><label for="new-word">Từ tiếng Anh</label>
-        <input class="text-input" id="new-word" name="word" type="text" required maxlength="100" autocapitalize="none" spellcheck="false" placeholder="Ví dụ: run">
+        <input class="text-input" id="new-word" name="word" type="text" required maxlength="100" autocapitalize="none" spellcheck="false" placeholder="Ví dụ: Run">
         <small id="duplicate-hint">Bạn có thể lưu cùng một từ với nhiều định nghĩa.</small></div>
       <div class="field"><label for="new-definition">Định nghĩa</label>
         <textarea class="text-area" id="new-definition" name="definition" required maxlength="1500" placeholder="Ghi nghĩa tiếng Việt hoặc tiếng Anh..."></textarea></div>
@@ -1463,7 +1471,7 @@ appRoot.addEventListener("submit", (event) => {
   event.preventDefault();
   const formData = new FormData(event.target);
   if (event.target.id === "add-form") {
-    const word = String(formData.get("word") ?? "").trim();
+    const word = capitalizeInitial(formData.get("word"));
     const definition = String(formData.get("definition") ?? "").trim();
     const vietnamese_meaning = String(formData.get("vietnamese_meaning") ?? "").trim();
     const target = positiveInteger(formData.get("delete_after"), 0);
@@ -1502,7 +1510,8 @@ appRoot.addEventListener("submit", (event) => {
       render();
       return;
     }
-    const term = String(formData.get("term") ?? "").trim();
+    const rawTerm = String(formData.get("term") ?? "").trim();
+    const term = kind === "word" ? capitalizeInitial(rawTerm) : rawTerm;
     const definition = String(formData.get("definition") ?? "").trim();
     const vietnamese_meaning = String(formData.get("vietnamese_meaning") ?? "").trim();
     const delete_after = positiveInteger(formData.get("delete_after"), 0);

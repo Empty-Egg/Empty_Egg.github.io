@@ -1,6 +1,6 @@
 // Cache các file ứng dụng sau lần truy cập đầu để dùng được khi ngoại tuyến.
-// Tăng phiên bản cache để điện thoại nhận được mã mới, bỏ thời gian tự chuyển câu.
-const CACHE_NAME = "tuvung-android-v13";
+// Tăng phiên bản cache để điện thoại nhận được mã cập nhật mới.
+const CACHE_NAME = "tuvung-android-v14";
 const APP_FILES = [
   "./",
   "./index.html",
