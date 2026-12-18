@@ -28,6 +28,35 @@ function capitalizeInitial(value) {
   return characters.join("");
 }
 
+// Bỏ nhãn loại từ cuối đáp án để chấp nhận cả “run” lẫn “run (v)”.
+function withoutPartOfSpeech(value) {
+  return String(value ?? "").trim().replace(/\s*\([^()]*\)\s*$/, "").trim();
+}
+
+// So sánh đáp án bỏ qua nhãn trong ngoặc nhưng vẫn giữ nhãn đó khi hiển thị.
+function typedWordMatches(guess, answer) {
+  return wordKey(guess) === wordKey(answer)
+    || wordKey(withoutPartOfSpeech(guess)) === wordKey(withoutPartOfSpeech(answer));
+}
+
+// Bảo đảm collocation hoặc idiom có chứa đúng từ gốc cần điền.
+function containsWholeTerm(phrase, term) {
+  const bareTerm = withoutPartOfSpeech(term);
+  if (!bareTerm) return false;
+  const escapedTerm = bareTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matcher = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapedTerm}(?=$|[^\\p{L}\\p{N}_])`, "iu");
+  return matcher.test(String(phrase ?? ""));
+}
+
+// Che từ gốc trong collocation/idiom để tạo câu hỏi điền khuyết.
+function maskHeadword(phrase, term) {
+  const bareTerm = withoutPartOfSpeech(term);
+  if (!bareTerm) return String(phrase ?? "").trim();
+  const escapedTerm = bareTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matcher = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapedTerm}(?=$|[^\\p{L}\\p{N}_])`, "giu");
+  return String(phrase ?? "").replace(matcher, "$1____");
+}
+
 // Chuyển giá trị thành số nguyên dương an toàn.
 function positiveInteger(value, fallback) {
   const parsed = Number.parseInt(value, 10);
@@ -45,6 +74,25 @@ function normalizeConnectors(value) {
     found.add(key);
     return [connector];
   });
+}
+
+// Chuẩn hóa kho collocation/idiom; mỗi cụm giữ bộ đếm và định nghĩa riêng.
+function normalizeExpressions(value) {
+  return Array.isArray(value) ? value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const word = capitalizeInitial(item.word ?? item.headword);
+    const phrase = String(item.phrase ?? item.collocation ?? item.idiom ?? "").trim();
+    const definition = String(item.definition ?? "").trim();
+    if (!word || !phrase || !definition || !containsWholeTerm(phrase, word)) return [];
+    const countValue = Number.parseInt(item.correct_count, 10);
+    return [{
+      word,
+      phrase,
+      definition,
+      correct_count: Number.isFinite(countValue) ? Math.max(0, countValue) : 0,
+      delete_after: positiveInteger(item.delete_after, 3),
+    }];
+  }) : [];
 }
 
 // Che connector trên cụm hiển thị nhưng không sửa từ/cụm gốc được lưu trong kho.
@@ -102,19 +150,23 @@ function normalizeData(raw) {
         }];
       })
     : [];
+  const collocations = normalizeExpressions(raw?.collocations);
+  const idioms = normalizeExpressions(raw?.idioms);
   return {
     words,
     phrasal_verbs,
+    collocations,
+    idioms,
     settings: {
       review_count: positiveInteger(raw?.settings?.review_count, DEFAULT_REVIEW_COUNT),
-      review_scope: ["words", "phrasals", "both"].includes(raw?.settings?.review_scope)
+      review_scope: ["words", "phrasals", "expressions", "both", "all"].includes(raw?.settings?.review_scope)
         ? raw.settings.review_scope : "words",
-      review_focus: raw?.settings?.review_focus === "connector" ? "connector" : "definition",
+      review_focus: ["connector", "cloze"].includes(raw?.settings?.review_focus) ? raw.settings.review_focus : "definition",
     },
   };
 }
 
-// Nạp dữ liệu đã lưu trên điện thoại; lần đầu sẽ bắt đầu bằng hai kho trống.
+// Nạp dữ liệu đã lưu trên điện thoại; lần đầu sẽ bắt đầu bằng các kho trống.
 function loadData() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -287,9 +339,9 @@ function sameCloudData(left, right) {
   return JSON.stringify(normalizeData(left)) === JSON.stringify(normalizeData(right));
 }
 
-// Trả về true nếu kho có ít nhất một mục từ vựng hoặc phrasal verb.
+// Trả về true nếu một trong bốn kho có ít nhất một mục lưu.
 function hasSavedEntries(data) {
-  return Boolean(data && (data.words.length || data.phrasal_verbs.length));
+  return Boolean(data && (data.words.length || data.phrasal_verbs.length || data.collocations.length || data.idioms.length));
 }
 
 // Phục hồi kho sau đăng nhập, tự chọn chiều đồng bộ khi một phía còn trống.
@@ -544,35 +596,53 @@ function getUniqueHeadwords() {
   return headwords;
 }
 
-// Chuẩn hóa một bản ghi của kho đã chọn, vẫn giữ tham chiếu gốc để cộng đúng bộ đếm.
+// Trả về những kho thuộc phạm vi ôn đã chọn.
+function kindsForScope(scope) {
+  if (scope === "words") return ["word"];
+  if (scope === "phrasals") return ["phrasal"];
+  if (scope === "expressions") return ["collocation", "idiom"];
+  if (scope === "both") return ["word", "phrasal"];
+  return ["word", "phrasal", "collocation", "idiom"];
+}
+
+// Lấy bản ghi từ đúng các kho theo nội dung luyện tập đã chọn.
+function recordsForKinds(kinds) {
+  const collections = {
+    word: state.data.words,
+    phrasal: state.data.phrasal_verbs,
+    collocation: state.data.collocations,
+    idiom: state.data.idioms,
+  };
+  return kinds.flatMap((kind) => collections[kind].map((record) => [kind, record]));
+}
+
+// Chuẩn hóa câu hỏi, đồng thời giữ liên kết tới bản ghi để cộng đúng bộ đếm.
 function makeReviewPool(scope, focus) {
-  let sources;
-  if (focus === "connector") {
-    sources = scope === "words" ? [] : [["phrasal", state.data.phrasal_verbs]];
-  } else if (scope === "words") {
-    sources = [["word", state.data.words]];
-  } else if (scope === "phrasals") {
-    sources = [["phrasal", state.data.phrasal_verbs]];
-  } else {
-    sources = [["word", state.data.words], ["phrasal", state.data.phrasal_verbs]];
-  }
-  return sources.flatMap(([kind, records]) => records.map((record) => {
-    const answer = kind === "word" ? record.word : record.phrasal_verb;
+  let kinds = kindsForScope(scope);
+  if (focus === "connector") kinds = kinds.filter((kind) => kind === "phrasal");
+  if (focus === "cloze") kinds = kinds.filter((kind) => kind === "collocation" || kind === "idiom");
+  return recordsForKinds(kinds).map(([kind, record]) => {
+    const answer = kind === "word" ? record.word
+      : kind === "phrasal" ? record.phrasal_verb
+        : focus === "cloze" ? record.word : record.phrase;
     const connectors = kind === "phrasal" ? record.connectors : [];
     return {
       kind,
       record,
       answer,
-      // Câu ôn connector dùng prompt đã che; đáp án đầy đủ chỉ dùng khi chấm/giải đáp.
-      prompt: focus === "connector" && kind === "phrasal" ? maskConnectors(answer, connectors) : answer,
+      // Câu connector hoặc điền khuyết che từ cần nhớ; dữ liệu gốc vẫn được giữ nguyên.
+      prompt: focus === "connector" && kind === "phrasal" ? maskConnectors(answer, connectors)
+        : focus === "cloze" ? maskHeadword(record.phrase, record.word) : answer,
+      phrase: kind === "collocation" || kind === "idiom" ? record.phrase : "",
+      word: kind === "collocation" || kind === "idiom" ? record.word : "",
       definition: record.definition,
       vietnamese_meaning: record.vietnamese_meaning ?? "",
       connectors,
     };
-  }));
+  });
 }
 
-// Mỗi định nghĩa chuẩn hóa chỉ giữ một bản ghi đại diện trong một lượt ôn.
+// Mỗi lượt chỉ lấy một câu cho từng định nghĩa đã chuẩn hóa; bản ghi vẫn giữ bộ đếm riêng.
 function uniqueDefinitionPool(pool) {
   const grouped = new Map();
   for (const item of pool) {
@@ -690,16 +760,18 @@ function cloudPanelHtml() {
   </section>`;
 }
 
-// Vẽ trang chính; nút ôn bật khi tổng hai kho có ít nhất hai mục.
+// Vẽ trang chính; số mục ôn bao gồm từ, phrasal verbs, collocations và idioms.
 function renderHome() {
   const uniqueWords = getUniqueHeadwords().size;
   const wordDefinitions = state.data.words.length;
   const phrasalCount = state.data.phrasal_verbs.length;
-  const totalEntries = wordDefinitions + phrasalCount;
+  const collocationCount = state.data.collocations.length;
+  const idiomCount = state.data.idioms.length;
+  const totalEntries = wordDefinitions + phrasalCount + collocationCount + idiomCount;
   const reviewDisabled = totalEntries < 2 ? "disabled" : "";
   appRoot.innerHTML = `
     <section class="home-hero">
-      ${pageHeading("SỔ TAY CÁ NHÂN", "Từ mới, nhớ lâu hơn.", "Lưu từ, ghi nghĩa tiếng Việt riêng cho từng định nghĩa và ôn tập trên mọi thiết bị.")}
+      ${pageHeading("SỔ TAY CÁ NHÂN", "Từ mới, nhớ lâu hơn.", "Lưu từ, phrasal verbs, collocations và idioms; ôn các nghĩa riêng trên mọi thiết bị.")}
       <div class="hero-decoration" aria-hidden="true">Aa</div>
     </section>
     ${installHelpHtml()}
@@ -707,7 +779,8 @@ function renderHome() {
     <section class="card stats-card" aria-label="Thống kê kho từ">
       <div class="stats-total"><div class="stats-number">${totalEntries}</div><div class="stats-caption">mục đang lưu</div></div>
       <div class="stats-breakdown">
-        <span><strong>${uniqueWords}</strong> từ</span><span><strong>${wordDefinitions}</strong> định nghĩa</span><span><strong>${phrasalCount}</strong> phrasal verbs</span>
+        <span><strong>${uniqueWords}</strong> từ</span><span><strong>${wordDefinitions}</strong> định nghĩa</span>
+        <span><strong>${phrasalCount}</strong> phrasal verbs</span><span><strong>${collocationCount}</strong> collocations</span><span><strong>${idiomCount}</strong> idioms</span>
       </div>
       <div class="stats-pill">${state.cloudSession && state.cloudReady && !state.cloudConflict ? "Đã đồng bộ" : "Lưu trên thiết bị"}</div>
     </section>
@@ -717,13 +790,13 @@ function renderHome() {
         <span class="action-icon">✦</span><span class="action-copy"><strong>Bắt đầu ôn</strong><small>${totalEntries < 2 ? "Cần ít nhất 2 mục đã lưu" : "Chọn kiểu ôn và số câu phù hợp"}</small></span><span class="action-arrow">→</span>
       </button>
       <div class="action-grid">
-        <button class="button action-tile" data-action="add-screen" type="button"><span class="action-icon">＋</span><span class="action-copy"><strong>Thêm từ</strong><small>Ghi định nghĩa và nghĩa Việt</small></span></button>
+        <button class="button action-tile" data-action="add-screen" type="button"><span class="action-icon">＋</span><span class="action-copy"><strong>Thêm từ</strong><small>Ghi nghĩa và các cụm liên quan</small></span></button>
         <button class="button action-tile" data-action="add-phrasal-screen" type="button"><span class="action-icon">↗</span><span class="action-copy"><strong>Thêm phrasal verb</strong><small>Ghi cụm và từ nối</small></span></button>
         <button class="button action-tile" data-action="manage" type="button"><span class="action-icon">▤</span><span class="action-copy"><strong>Quản lý kho</strong><small>Sửa hoặc xóa mục đã lưu</small></span></button>
       </div>
     </section>
     <section class="card settings-summary">
-      <div><div class="eyebrow">THIẾT LẬP ÔN</div><strong>${state.data.settings.review_count} câu mỗi lượt</strong><p class="subtitle">Bộ đếm và ngưỡng xóa được lưu riêng cho từng định nghĩa.</p></div>
+      <div><div class="eyebrow">THIẾT LẬP ÔN</div><strong>${state.data.settings.review_count} câu mỗi lượt</strong><p class="subtitle">Bộ đếm và ngưỡng xóa được lưu riêng cho từng mục nghĩa hoặc cụm.</p></div>
       <details class="backup-tools">
         <summary>Sao lưu / chuyển kho</summary>
         <div class="button-row backup-actions"><button class="button button-quiet" data-action="export" type="button">Xuất JSON</button><button class="button button-quiet" data-action="import" type="button">Nhập JSON</button></div>
@@ -734,13 +807,58 @@ function renderHome() {
       <ol>
         <li>Trên máy tính, tìm file <strong>vocabulary.json</strong> trong thư mục bản Python. Đóng ứng dụng trước khi sao chép.</li>
         <li>Chép file sang điện thoại, chẳng hạn vào thư mục <strong>Download/Tải xuống</strong>, bằng cáp USB hoặc dịch vụ lưu trữ đám mây.</li>
-        <li>Mở bản Android, bấm <strong>Nhập kho từ</strong>, chọn file đó rồi xác nhận. File có thể chứa cả từ vựng và phrasal verbs.</li>
+        <li>Mở bản Android, bấm <strong>Nhập kho từ</strong>, chọn file JSON rồi xác nhận. File từ web có thể gồm từ vựng, phrasal verbs, collocations và idioms.</li>
       </ol>
       <p>Muốn giữ kho đang có trên điện thoại, hãy bấm <strong>Xuất kho từ</strong> để sao lưu trước.</p>
     </details>`;
 }
 
-// Màn hình riêng để nhập từ vựng; cùng một từ vẫn có thể có nhiều định nghĩa.
+// Tạo khung nhập một collocation hoặc idiom có định nghĩa và bộ đếm riêng.
+function relatedEntryEditorHtml(kind, index) {
+  const label = kind === "collocation" ? "Collocation" : "Idiom";
+  const fieldName = kind === "collocation" ? "collocation" : "idiom";
+  const example = kind === "collocation" ? "make a decision" : "break the ice";
+  const id = `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  return `<div class="related-entry" data-related-entry="${kind}">
+    <div class="related-entry-heading"><strong>${label} ${index}</strong>
+      <button class="button button-quiet related-remove" data-action="remove-related" type="button">Gỡ mục</button></div>
+    <div class="field"><label for="${id}-phrase">${label} có chứa từ gốc</label>
+      <input class="text-input related-phrase" id="${id}-phrase" name="${fieldName}_phrase" type="text" required maxlength="180" placeholder="Ví dụ: ${example}"></div>
+    <div class="field"><label for="${id}-definition">Định nghĩa</label>
+      <textarea class="text-area text-area-compact related-definition" id="${id}-definition" name="${fieldName}_definition" required maxlength="1500" placeholder="Giải thích nghĩa của cụm này..."></textarea></div>
+    <div class="field"><label for="${id}-target">Số lần đúng để tự xóa mục này</label>
+      <input class="number-input related-target" id="${id}-target" name="${fieldName}_delete_after" type="number" min="1" max="10000" step="1" value="3" required inputmode="numeric"></div>
+  </div>`;
+}
+
+// Thêm một dòng nhập liên quan vào biểu mẫu từ vựng hiện tại.
+function appendRelatedEntry(kind) {
+  const list = document.querySelector(`[data-related-list="${kind}"]`);
+  if (!list) return;
+  list.insertAdjacentHTML("beforeend", relatedEntryEditorHtml(kind, list.children.length + 1));
+}
+
+// Đọc và kiểm tra collocations/idioms trước khi lưu cùng từ gốc.
+function collectRelatedEntries(form, kind, headword) {
+  const rows = [...form.querySelectorAll(`[data-related-entry="${kind}"]`)];
+  const entries = [];
+  for (const row of rows) {
+    const phrase = row.querySelector(".related-phrase").value.trim();
+    const definition = row.querySelector(".related-definition").value.trim();
+    const delete_after = positiveInteger(row.querySelector(".related-target").value, 0);
+    if (!phrase || !definition || !delete_after || delete_after > 10000) {
+      return { valid: false, entries: [], error: "Kiểm tra cụm, định nghĩa và ngưỡng tự xóa (1–10000)." };
+    }
+    if (!containsWholeTerm(phrase, headword)) {
+      const label = kind === "collocation" ? "Collocation" : "Idiom";
+      return { valid: false, entries: [], error: `${label} “${phrase}” cần có chứa từ “${withoutPartOfSpeech(headword)}” để tạo câu điền khuyết.` };
+    }
+    entries.push({ word: headword, phrase, definition, correct_count: 0, delete_after });
+  }
+  return { valid: true, entries, error: "" };
+}
+
+// Màn hình nhập từ gốc cùng các collocation và idiom tùy chọn.
 function renderAddScreen() {
   appRoot.innerHTML = `
     ${pageHeading("THÊM TỪ VỰNG", "Ghi một nghĩa mới", "Mỗi định nghĩa có bộ đếm và ngưỡng xóa riêng.")}
@@ -757,6 +875,16 @@ function renderAddScreen() {
       <div class="field"><label for="new-target">Số lần đúng để tự xóa định nghĩa này</label>
         <input class="number-input" id="new-target" name="delete_after" type="number" min="1" max="10000" step="1" value="3" required inputmode="numeric">
         <small>Thiết lập này áp dụng riêng cho định nghĩa vừa lưu.</small></div>
+      <section class="related-editor" aria-labelledby="related-editor-title">
+        <div class="related-editor-title"><strong id="related-editor-title">Cụm từ có chứa từ này</strong>
+          <p class="subtitle">Mỗi collocation hoặc idiom có định nghĩa và bộ đếm riêng. Có thể bỏ qua nếu chưa cần.</p></div>
+        <div class="related-editor-group"><div class="related-group-heading"><strong>Collocations</strong>
+          <button class="button button-quiet" data-action="add-related" data-kind="collocation" type="button">＋ Thêm collocation</button></div>
+          <div class="related-entry-list" data-related-list="collocation"></div></div>
+        <div class="related-editor-group"><div class="related-group-heading"><strong>Idioms</strong>
+          <button class="button button-quiet" data-action="add-related" data-kind="idiom" type="button">＋ Thêm idiom</button></div>
+          <div class="related-entry-list" data-related-list="idiom"></div></div>
+      </section>
       <div class="form-actions"><button class="button button-quiet" data-action="home" type="button">Hủy</button>
         <button class="button button-primary" type="submit">Lưu định nghĩa</button></div>
     </form>`;
@@ -787,21 +915,30 @@ function renderAddPhrasalScreen() {
 
 // Chọn kho tương ứng cho trang quản lý và thao tác sửa/xóa theo chỉ số bản ghi.
 function entryCollection(kind) {
-  return kind === "word" ? state.data.words : state.data.phrasal_verbs;
+  return ({
+    word: state.data.words,
+    phrasal: state.data.phrasal_verbs,
+    collocation: state.data.collocations,
+    idiom: state.data.idioms,
+  })[kind] ?? [];
 }
 
-// Tạo thẻ quản lý cho từng định nghĩa để các từ trùng nhau vẫn hiện thành mục riêng.
+// Tạo thẻ quản lý riêng cho từng từ, phrasal verb, collocation và idiom.
 function entryCardHtml(kind, entry, index) {
-  const title = kind === "word" ? entry.word : entry.phrasal_verb;
-  const kindLabel = kind === "word" ? "TỪ VỰNG" : "PHRASAL VERB";
-  const searchableText = [title, entry.vietnamese_meaning, entry.definition, ...(entry.connectors ?? [])].join(" ");
-  const connectors = kind === "word" ? "" : `<div class="entry-connectors"><span>Từ nối</span><strong>${escapeHtml(entry.connectors.join(", "))}</strong></div>`;
-  const vietnamese = entry.vietnamese_meaning
+  const isExpression = kind === "collocation" || kind === "idiom";
+  const title = kind === "word" ? entry.word : kind === "phrasal" ? entry.phrasal_verb : entry.phrase;
+  const kindLabel = kind === "word" ? "TỪ VỰNG" : kind === "phrasal" ? "PHRASAL VERB"
+    : kind === "idiom" ? "IDIOM" : "COLLOCATION";
+  const searchableText = [title, entry.word, entry.vietnamese_meaning, entry.definition, ...(entry.connectors ?? [])].join(" ");
+  const connectors = kind === "phrasal" ? `<div class="entry-connectors"><span>Từ nối</span><strong>${escapeHtml(entry.connectors.join(", "))}</strong></div>` : "";
+  const sourceWord = isExpression ? `<div class="entry-source-word"><span>Từ gốc</span><strong>${escapeHtml(entry.word)}</strong></div>` : "";
+  const vietnamese = isExpression ? "" : entry.vietnamese_meaning
     ? `<div class="entry-translation"><span>Nghĩa tiếng Việt</span><strong>${escapeHtml(entry.vietnamese_meaning)}</strong></div>`
     : `<div class="entry-translation entry-translation-empty">Chưa nhập nghĩa tiếng Việt</div>`;
   return `<article class="entry-card" data-search="${escapeHtml(searchableText)}">
     <div class="entry-topline"><span class="entry-kind">${kindLabel}</span><span class="entry-progress">${entry.correct_count}/${entry.delete_after} lần đúng</span></div>
     <h3>${escapeHtml(title)}</h3>
+    ${sourceWord}
     ${vietnamese}
     <div class="entry-definition"><span>Định nghĩa</span><p>${escapeHtml(entry.definition)}</p></div>
     ${connectors}
@@ -810,22 +947,29 @@ function entryCardHtml(kind, entry, index) {
   </article>`;
 }
 
-// Hiện kho từ vựng và phrasal verbs; mỗi định nghĩa có nút sửa/xóa riêng.
+// Hiện bốn kho; từng mục có nút sửa/xóa riêng.
 function renderManageScreen() {
   const wordCards = state.data.words.map((entry, index) => entryCardHtml("word", entry, index)).join("");
   const phrasalCards = state.data.phrasal_verbs.map((entry, index) => entryCardHtml("phrasal", entry, index)).join("");
+  const collocationCards = state.data.collocations.map((entry, index) => entryCardHtml("collocation", entry, index)).join("");
+  const idiomCards = state.data.idioms.map((entry, index) => entryCardHtml("idiom", entry, index)).join("");
+  const totalEntries = state.data.words.length + state.data.phrasal_verbs.length + state.data.collocations.length + state.data.idioms.length;
   appRoot.innerHTML = `
     ${pageHeading("QUẢN LÝ KHO", "Các mục đã lưu", "Chỉnh sửa nghĩa, định nghĩa, từ nối hoặc xóa riêng từng mục.")}
     ${noticeHtml()}
     <div class="manage-toolbar">
       <input class="text-input manage-search" id="manage-search" type="search" placeholder="Tìm từ, nghĩa hoặc định nghĩa..." aria-label="Tìm trong kho">
-      <span id="manage-count">${state.data.words.length + state.data.phrasal_verbs.length} mục</span>
+      <span id="manage-count">${totalEntries} mục</span>
       <button class="button button-quiet" data-action="home" type="button">Trang chính</button></div>
     <p id="manage-no-results" class="empty-state" hidden>Không tìm thấy mục phù hợp.</p>
     <section class="entry-section" data-entry-section><div class="section-heading"><h2>Từ vựng</h2><button class="button button-quiet" data-action="add-screen" type="button">＋ Thêm từ</button></div>
       ${wordCards ? `<div class="entry-list">${wordCards}</div>` : '<p class="empty-state">Chưa có từ vựng nào.</p>'}</section>
     <section class="entry-section" data-entry-section><div class="section-heading"><h2>Phrasal verbs</h2><button class="button button-quiet" data-action="add-phrasal-screen" type="button">＋ Thêm cụm</button></div>
-      ${phrasalCards ? `<div class="entry-list">${phrasalCards}</div>` : '<p class="empty-state">Chưa có phrasal verb nào.</p>'}</section>`;
+      ${phrasalCards ? `<div class="entry-list">${phrasalCards}</div>` : '<p class="empty-state">Chưa có phrasal verb nào.</p>'}</section>
+    <section class="entry-section" data-entry-section><div class="section-heading"><h2>Collocations</h2></div>
+      ${collocationCards ? `<div class="entry-list">${collocationCards}</div>` : '<p class="empty-state">Chưa có collocation nào.</p>'}</section>
+    <section class="entry-section" data-entry-section><div class="section-heading"><h2>Idioms</h2></div>
+      ${idiomCards ? `<div class="entry-list">${idiomCards}</div>` : '<p class="empty-state">Chưa có idiom nào.</p>'}</section>`;
 }
 
 // Điền bản ghi đang chọn vào form; chỉ đổi trường đã nhập, giữ nguyên bộ đếm của nó.
@@ -838,19 +982,25 @@ function renderEditScreen() {
     return;
   }
   const isWord = kind === "word";
-  const title = isWord ? entry.word : entry.phrasal_verb;
+  const isPhrasal = kind === "phrasal";
+  const isExpression = kind === "collocation" || kind === "idiom";
+  const title = isWord ? entry.word : isPhrasal ? entry.phrasal_verb : entry.phrase;
+  const termLabel = isWord ? "Từ tiếng Anh" : isPhrasal ? "Phrasal verb" : kind === "idiom" ? "Idiom" : "Collocation";
   appRoot.innerHTML = `
-    ${pageHeading("CHỈNH SỬA", `Sửa “${title}”`, "Bộ đếm đúng và ngưỡng xóa hiện tại sẽ được giữ nguyên.")}
+    ${pageHeading("CHỈNH SỬA", `Sửa “${escapeHtml(title)}”`, "Bộ đếm đúng hiện tại sẽ được giữ nguyên.")}
     ${noticeHtml()}
     <form class="card data-form" id="edit-form" autocomplete="off">
-      <div class="field"><label for="edit-term">${isWord ? "Từ tiếng Anh" : "Phrasal verb"}</label>
-        <input class="text-input" id="edit-term" name="term" type="text" required maxlength="150" autocapitalize="none" spellcheck="false" value="${escapeHtml(title)}"></div>
+      <div class="field"><label for="edit-term">${termLabel}</label>
+        <input class="text-input" id="edit-term" name="term" type="text" required maxlength="${isExpression ? 180 : 150}" autocapitalize="none" spellcheck="false" value="${escapeHtml(title)}"></div>
+      ${isExpression ? `<div class="field"><label for="edit-headword">Từ vựng gốc</label>
+        <input class="text-input" id="edit-headword" name="headword" type="text" required maxlength="100" autocapitalize="none" spellcheck="false" value="${escapeHtml(entry.word)}">
+        <small>${termLabel} cần chứa từ gốc để tạo được câu điền khuyết.</small></div>` : ""}
       <div class="field"><label for="edit-definition">Định nghĩa</label>
         <textarea class="text-area" id="edit-definition" name="definition" required maxlength="1500">${escapeHtml(entry.definition)}</textarea></div>
-      <div class="field"><label for="edit-vietnamese-meaning">Nghĩa tiếng Việt <span class="optional-label">Không bắt buộc</span></label>
-        <textarea class="text-area text-area-compact" id="edit-vietnamese-meaning" name="vietnamese_meaning" maxlength="1000">${escapeHtml(entry.vietnamese_meaning ?? "")}</textarea></div>
-      ${isWord ? "" : `<div class="field"><label for="edit-connectors">Từ nối đi kèm</label>
-        <input class="text-input" id="edit-connectors" name="connectors" type="text" required maxlength="300" value="${escapeHtml(entry.connectors.join(", "))}"></div>`}
+      ${isExpression ? "" : `<div class="field"><label for="edit-vietnamese-meaning">Nghĩa tiếng Việt <span class="optional-label">Không bắt buộc</span></label>
+        <textarea class="text-area text-area-compact" id="edit-vietnamese-meaning" name="vietnamese_meaning" maxlength="1000">${escapeHtml(entry.vietnamese_meaning ?? "")}</textarea></div>`}
+      ${isPhrasal ? `<div class="field"><label for="edit-connectors">Từ nối đi kèm</label>
+        <input class="text-input" id="edit-connectors" name="connectors" type="text" required maxlength="300" value="${escapeHtml(entry.connectors.join(", "))}"></div>` : ""}
       <div class="field"><label>Số lần đúng hiện tại</label><div class="readonly-value">${entry.correct_count}</div></div>
       <div class="field"><label for="edit-delete-after">Ngưỡng tự xóa</label>
         <input class="number-input" id="edit-delete-after" name="delete_after" type="number" min="1" max="10000" step="1" required value="${entry.delete_after}" inputmode="numeric"></div>
@@ -875,41 +1025,51 @@ function getChoiceLabels(pool, focus) {
 // Màn hình chọn phạm vi, nội dung, số câu và một trong ba dạng ôn.
 function renderReviewSetup() {
   const scope = state.setupScope ?? state.data.settings.review_scope;
-  const focus = scope === "words" ? "definition" : (state.setupFocus ?? state.data.settings.review_focus);
+  const kinds = kindsForScope(scope);
+  const focusChoices = [{ value: "definition", label: "Định nghĩa" }];
+  if (kinds.includes("phrasal")) focusChoices.push({ value: "connector", label: "Từ nối của phrasal verbs" });
+  if (kinds.includes("collocation") || kinds.includes("idiom")) {
+    focusChoices.push({ value: "cloze", label: "Điền khuyết collocations / idioms" });
+  }
+  const requestedFocus = state.setupFocus ?? state.data.settings.review_focus;
+  const focus = focusChoices.some((option) => option.value === requestedFocus) ? requestedFocus : "definition";
   const pool = makeReviewPool(scope, focus);
-  const availableQuestionCount = focus === "definition" ? countUniqueDefinitions(pool) : pool.length;
+  const availableQuestionCount = focus === "connector" ? pool.length : countUniqueDefinitions(pool);
   const labels = getChoiceLabels(pool, focus);
   const choiceDisabled = labels.size < 4 ? "disabled" : "";
   const scopeOption = (value, label) => `<option value="${value}" ${scope === value ? "selected" : ""}>${label}</option>`;
   const focusOption = (value, label) => `<option value="${value}" ${focus === value ? "selected" : ""}>${label}</option>`;
-  const focusDisabled = scope === "words" ? "disabled" : "";
-  const scopeDescription = scope === "words" ? `${state.data.words.length} mục từ vựng`
-    : scope === "phrasals" ? `${state.data.phrasal_verbs.length} phrasal verbs`
-      : `${state.data.words.length} mục từ vựng và ${state.data.phrasal_verbs.length} phrasal verbs`;
+  const focusDisabled = focusChoices.length === 1 ? "disabled" : "";
+  const countForKind = { word: state.data.words.length, phrasal: state.data.phrasal_verbs.length,
+    collocation: state.data.collocations.length, idiom: state.data.idioms.length };
+  const scopeDescription = kinds.map((kind) => `${countForKind[kind]} ${kind === "word" ? "định nghĩa từ vựng"
+    : kind === "phrasal" ? "phrasal verbs" : kind === "collocation" ? "collocations" : "idioms"}`).join(" · ");
   const focusDescription = focus === "connector"
     ? `Ôn từ nối chỉ lấy phrasal verbs (${state.data.phrasal_verbs.length} mục). Một connector có thể nối với nhiều cụm.`
-    : "Ôn định nghĩa sẽ lấy các mục trong phạm vi đã chọn.";
+    : focus === "cloze"
+      ? "Câu hỏi che từ gốc trong collocation hoặc idiom; nhập từ đó để hoàn thành cụm."
+      : "Ôn định nghĩa sẽ lấy các mục trong phạm vi đã chọn.";
   appRoot.innerHTML = `
     ${pageHeading("CHỌN CÁCH ÔN", "Bắt đầu một lượt ngắn", "Chọn kho muốn ôn, sau đó chọn nội dung và cách luyện.")}
     ${noticeHtml()}
     <section class="card setup-card">
       <div class="field" style="margin-top:0"><label for="review-scope">Phạm vi ôn</label>
-        <select class="text-input" id="review-scope">${scopeOption("words", "Từ vựng riêng")}${scopeOption("phrasals", "Phrasal verbs riêng")}${scopeOption("both", "Cả hai kho")}</select>
+        <select class="text-input" id="review-scope">${scopeOption("words", "Từ vựng riêng")}${scopeOption("phrasals", "Phrasal verbs riêng")}${scopeOption("expressions", "Collocations và idioms")}${scopeOption("both", "Từ vựng và phrasal verbs")}${scopeOption("all", "Toàn bộ kho")}</select>
         <small>${escapeHtml(scopeDescription)}.</small></div>
       <div class="field"><label for="review-focus">Nội dung luyện tập</label>
-        <select class="text-input" id="review-focus" ${focusDisabled}>${focusOption("definition", "Định nghĩa")}${focusOption("connector", "Từ nối của phrasal verbs")}</select>
+        <select class="text-input" id="review-focus" ${focusDisabled}>${focusChoices.map((option) => focusOption(option.value, option.label)).join("")}</select>
         <small>${escapeHtml(focusDescription)}</small></div>
       <div class="field"><label for="review-count">Số mục hoặc câu hỏi muốn ôn</label>
         <input class="number-input" id="review-count" type="number" min="1" max="1000" step="1" inputmode="numeric" value="${state.data.settings.review_count}">
-        <small>${availableQuestionCount} ${focus === "definition" ? "định nghĩa khác nhau" : "mục"} trong phạm vi nội dung đã chọn. Nếu số yêu cầu lớn hơn, ứng dụng lấy toàn bộ mục.</small></div>
+        <small>${availableQuestionCount} ${focus === "connector" ? "mục từ nối" : "định nghĩa riêng"} trong phạm vi nội dung đã chọn. Nếu số yêu cầu lớn hơn, ứng dụng lấy toàn bộ mục.</small></div>
       <div class="review-mode-heading"><div class="eyebrow">CÁCH LUYỆN</div><h2>Chọn một kiểu ôn</h2></div>
-      <div class="review-mode-grid">
-        <button class="button review-mode-button" data-action="start-review" data-mode="match" type="button"><span class="mode-icon">↔</span><span><strong>Nối cặp</strong><small>${focus === "connector" ? "Ghép cụm với từ nối" : "Ghép từ với định nghĩa"}</small></span></button>
-        <button class="button review-mode-button" data-action="start-review" data-mode="type" type="button"><span class="mode-icon">⌨</span><span><strong>Tự nhập đáp án</strong><small>${focus === "connector" ? "Nhớ và điền từ nối" : "Đọc nghĩa rồi nhập từ"}</small></span></button>
-        <button class="button review-mode-button" data-action="start-review" data-mode="choice" type="button" ${choiceDisabled}><span class="mode-icon">A</span><span><strong>Trắc nghiệm</strong><small>Bốn lựa chọn khác nhau</small></span></button>
+      <div class="review-mode-grid ${focus === "cloze" ? "single-mode-grid" : ""}">
+        ${focus === "cloze" ? "" : `<button class="button review-mode-button" data-action="start-review" data-mode="match" type="button"><span class="mode-icon">↔</span><span><strong>Nối cặp</strong><small>${focus === "connector" ? "Ghép cụm với từ nối" : "Ghép mục với định nghĩa"}</small></span></button>`}
+        <button class="button review-mode-button" data-action="start-review" data-mode="type" type="button"><span class="mode-icon">⌨</span><span><strong>${focus === "cloze" ? "Điền khuyết" : "Tự nhập đáp án"}</strong><small>${focus === "connector" ? "Nhớ và điền từ nối" : focus === "cloze" ? "Điền từ gốc vào collocation / idiom" : "Đọc nghĩa rồi nhập từ"}</small></span></button>
+        ${focus === "cloze" ? "" : `<button class="button review-mode-button" data-action="start-review" data-mode="choice" type="button" ${choiceDisabled}><span class="mode-icon">A</span><span><strong>Trắc nghiệm</strong><small>Bốn lựa chọn khác nhau</small></span></button>`}
       </div>
       ${pool.length < 2 ? '<p class="hint">Phạm vi này cần ít nhất 2 mục để bắt đầu ôn.</p>' : ''}
-      ${labels.size < 4 ? `<p class="hint">${focus === "connector" ? "Trắc nghiệm từ nối cần ít nhất 4 connector khác nhau trong kho phrasal verbs." : "Trắc nghiệm cần ít nhất 4 đáp án khác nhau trong phạm vi đã chọn."}</p>` : ''}
+      ${focus !== "cloze" && labels.size < 4 ? `<p class="hint">${focus === "connector" ? "Trắc nghiệm từ nối cần ít nhất 4 connector khác nhau trong kho phrasal verbs." : "Trắc nghiệm cần ít nhất 4 đáp án khác nhau trong phạm vi đã chọn."}</p>` : ''}
       <button class="button button-quiet" data-action="home" type="button">Quay lại trang chính</button>
     </section>`;
 }
@@ -934,9 +1094,9 @@ function renderMatchQuestion() {
   const rightHtml = right.map((row) => `
     <button class="button match-option ${review.selectedRightId === row.id ? "selected" : ""}"
       data-action="select-right" data-id="${escapeHtml(row.id)}" type="button">${escapeHtml(answerLabel(row))}</button>`).join("");
-  const leftTitle = review.focus === "connector" ? "PHRASAL VERB" : "TỪ / PHRASAL VERB";
+  const leftTitle = review.focus === "connector" ? "PHRASAL VERB" : "MỤC TỪ / CỤM TỪ";
   const rightTitle = review.focus === "connector" ? "TỪ NỐI" : "ĐỊNH NGHĨA";
-  const heading = review.focus === "connector" ? "Nối phrasal verb với từ nối" : "Nối từ với định nghĩa";
+  const heading = review.focus === "connector" ? "Nối phrasal verb với từ nối" : "Nối mục với định nghĩa";
   const subtitle = review.focus === "connector"
     ? "Mỗi từ nối có thể ghép với nhiều phrasal verbs."
     : "Nếu trùng từ/cụm, có thể nối với bất kỳ định nghĩa nào của từ/cụm đó.";
@@ -958,9 +1118,22 @@ function phrasalPromptHtml(item) {
   return "<span>" + escapeHtml(item.prompt) + "</span>" + definition;
 }
 
+// Trả nhãn loại mục để đáp án và ô nhập gọi đúng tên từ hoặc cụm.
+function reviewTermLabel(kind) {
+  if (kind === "word") return "Từ vựng";
+  if (kind === "phrasal") return "Phrasal verb";
+  return kind === "idiom" ? "Idiom" : "Collocation";
+}
+
 // Thẻ câu hỏi thay tiêu đề tùy theo ôn định nghĩa hay ôn connector.
 function reviewPromptCard(item, focus) {
   const isConnector = focus === "connector";
+  if (focus === "cloze") {
+    const label = item.kind === "idiom" ? "IDIOM ĐIỀN KHUYẾT" : "COLLOCATION ĐIỀN KHUYẾT";
+    return `<section class="card review-card cloze-review-card"><div class="definition-label">${label}</div>
+      <p class="definition-text">${escapeHtml(item.prompt)}</p>
+      <p class="cloze-definition"><strong>Định nghĩa</strong><span>${escapeHtml(item.definition)}</span></p></section>`;
+  }
   return `<section class="card review-card"><div class="definition-label">${isConnector ? "PHRASAL VERB" : "ĐỊNH NGHĨA"}</div>
     <p class="definition-text">${isConnector ? phrasalPromptHtml(item) : escapeHtml(item.definition)}</p></section>`;
 }
@@ -976,7 +1149,13 @@ function answerDetailsHtml(question, focus) {
       <div class="answer-line"><strong>Từ nối đúng</strong><span>${escapeHtml(question.connectors.join(", "))}</span></div>
       ${translation}${definition}`;
   }
-  return `<div class="answer-line"><strong>${question.kind === "phrasal" ? "Phrasal verb" : "Từ"}</strong><span>${escapeHtml(question.answer)}</span></div>
+  if (focus === "cloze") {
+    const label = question.kind === "idiom" ? "Idiom hoàn chỉnh" : "Collocation hoàn chỉnh";
+    return `<div class="answer-line"><strong>Từ cần điền</strong><span>${escapeHtml(question.answer)}</span></div>
+      <div class="answer-line"><strong>${label}</strong><span>${escapeHtml(question.phrase)}</span></div>${definition}`;
+  }
+  const answerLabel = reviewTermLabel(question.kind);
+  return `<div class="answer-line"><strong>${answerLabel}</strong><span>${escapeHtml(question.answer)}</span></div>
     ${translation}${definition}`;
 }
 
@@ -1022,10 +1201,18 @@ function renderTypeQuestion() {
   const review = state.review;
   const question = review.questions[0];
   const connectorMode = review.focus === "connector";
+  const clozeMode = review.focus === "cloze";
+  const definitionTitle = question.kind === "word" ? "Từ nào có nghĩa này?"
+    : question.kind === "phrasal" ? "Phrasal verb nào có nghĩa này?"
+      : `${reviewTermLabel(question.kind)} nào có nghĩa này?`;
+  const typedLabel = question.kind === "word" || question.kind === "phrasal"
+    ? "Từ tiếng Anh / phrasal verb" : reviewTermLabel(question.kind);
   // Giữ nguyên câu hỏi trên màn hình trong lúc hiển thị phản hồi.
   if (review.feedback) {
-    const title = connectorMode ? "Phrasal verb này đi với từ nối nào?" : "Từ nào có nghĩa này?";
-    const subtitle = connectorMode ? "Nhập một trong các từ nối đã lưu cho cụm." : "Nhập từ tiếng Anh hoặc phrasal verb rồi kiểm tra.";
+    const title = connectorMode ? "Phrasal verb này đi với từ nối nào?"
+      : clozeMode ? "Từ nào hoàn thành collocation hoặc idiom?" : definitionTitle;
+    const subtitle = connectorMode ? "Nhập một trong các từ nối đã lưu cho cụm."
+      : clozeMode ? "Đọc định nghĩa rồi điền từ còn thiếu trong cụm." : `Nhập ${typedLabel.toLocaleLowerCase()} rồi kiểm tra.`;
     return pageHeading("PHẢN HỒI ÔN TẬP", title, subtitle)
       + progressHtml(review, review.questions.length)
       + reviewPromptCard(question, review.focus)
@@ -1033,12 +1220,12 @@ function renderTypeQuestion() {
       + "<button class=\"button button-quiet\" data-action=\"home\" type=\"button\" style=\"margin-top:12px\">Kết thúc lượt ôn</button>";
   }
   return `
-    ${pageHeading(connectorMode ? "ÔN TỪ NỐI" : "ÔN NHẬP TỪ", connectorMode ? "Phrasal verb này đi với từ nối nào?" : "Từ nào có nghĩa này?", connectorMode ? "Nhập một trong các từ nối đã lưu cho cụm." : "Nhập từ tiếng Anh hoặc phrasal verb rồi kiểm tra.")}
+    ${pageHeading(connectorMode ? "ÔN TỪ NỐI" : clozeMode ? "ÔN ĐIỀN KHUYẾT" : "ÔN NHẬP TỪ", connectorMode ? "Phrasal verb này đi với từ nối nào?" : clozeMode ? "Từ nào hoàn thành collocation hoặc idiom?" : definitionTitle, connectorMode ? "Nhập một trong các từ nối đã lưu cho cụm." : clozeMode ? "Đọc định nghĩa rồi điền từ còn thiếu trong cụm." : `Nhập ${typedLabel.toLocaleLowerCase()} rồi kiểm tra.`)}
     ${progressHtml(review, review.questions.length)}
     ${review.note ? `<div class="notice">${escapeHtml(review.note)}</div>` : ""}
     ${reviewPromptCard(question, review.focus)}
     <form class="card" id="answer-form" autocomplete="off" style="margin-top:14px"><div class="field" style="margin-top:0">
-      <label for="typed-answer">${connectorMode ? "Từ nối" : "Từ tiếng Anh / phrasal verb"}</label>
+      <label for="typed-answer">${connectorMode ? "Từ nối" : clozeMode ? "Từ còn thiếu" : typedLabel}</label>
       <input class="text-input" id="typed-answer" name="answer" type="text" required autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Nhập đáp án"></div>
       <button class="button button-primary" type="submit">Kiểm tra đáp án</button></form>
     <button class="button button-quiet" data-action="home" type="button" style="margin-top:12px">Kết thúc lượt ôn</button>`;
@@ -1048,9 +1235,10 @@ function renderChoiceQuestion() {
   const review = state.review;
   const question = review.questions[0];
   const connectorMode = review.focus === "connector";
+  const choiceTitle = connectorMode ? "Chọn từ nối phù hợp" : `Chọn ${reviewTermLabel(question.kind).toLocaleLowerCase()} đúng`;
   // Ẩn các lựa chọn sau khi chấm để người học tập trung xem đáp án.
   if (review.feedback) {
-    const title = connectorMode ? "Chọn từ nối phù hợp" : "Chọn từ đúng";
+    const title = choiceTitle;
     const subtitle = connectorMode ? "Bốn connector trong câu hỏi luôn khác nhau." : "Bốn đáp án trong câu này luôn khác nhau.";
     return pageHeading("PHẢN HỒI ÔN TẬP", title, subtitle)
       + progressHtml(review, review.questions.length)
@@ -1062,7 +1250,7 @@ function renderChoiceQuestion() {
     <button class="button choice-option" data-action="choose-option" data-option="${escapeHtml(option)}" type="button">
       <span class="stats-pill">${String.fromCharCode(65 + index)}</span>${escapeHtml(option)}</button>`).join("");
   return `
-    ${pageHeading(connectorMode ? "TRẮC NGHIỆM TỪ NỐI" : "TRẮC NGHIỆM", connectorMode ? "Chọn từ nối phù hợp" : "Chọn từ đúng", connectorMode ? "Bốn connector trong câu hỏi luôn khác nhau." : "Bốn đáp án trong câu này luôn khác nhau.")}
+    ${pageHeading(connectorMode ? "TRẮC NGHIỆM TỪ NỐI" : "TRẮC NGHIỆM", choiceTitle, connectorMode ? "Bốn connector trong câu hỏi luôn khác nhau." : "Bốn đáp án trong câu này luôn khác nhau.")}
     ${progressHtml(review, review.questions.length)}
     ${review.note ? `<div class="notice">${escapeHtml(review.note)}</div>` : ""}
     ${reviewPromptCard(question, review.focus)}
@@ -1070,11 +1258,12 @@ function renderChoiceQuestion() {
     <button class="button button-quiet" data-action="home" type="button" style="margin-top:12px">Kết thúc lượt ôn</button>`;
 }
 
-// Tổng kết số đúng và lượng dữ liệu còn lại trong cả hai kho.
+// Tổng kết số đúng và lượng dữ liệu còn lại trong cả bốn kho.
 function renderResult() {
   const review = state.review;
   const uniqueRemaining = getUniqueHeadwords().size;
-  const totalEntries = state.data.words.length + state.data.phrasal_verbs.length;
+  const totalEntries = state.data.words.length + state.data.phrasal_verbs.length
+    + state.data.collocations.length + state.data.idioms.length;
   appRoot.innerHTML = `<div class="card"><div class="result-mark" aria-hidden="true">✓</div>
     <div class="eyebrow">ĐÃ XONG LƯỢT ÔN</div><h1>Tiến bộ từng ngày.</h1>
     <div class="result-number">${review.correct} / ${review.total} câu đúng</div>
@@ -1082,6 +1271,8 @@ function renderResult() {
     <div class="result-details"><div>Số câu sai hoặc bỏ qua: <strong>${review.wrong}</strong></div>
       <div>Từ vựng còn lại: <strong>${uniqueRemaining} từ · ${state.data.words.length} định nghĩa</strong></div>
       <div>Phrasal verbs còn lại: <strong>${state.data.phrasal_verbs.length}</strong></div>
+      <div>Collocations còn lại: <strong>${state.data.collocations.length}</strong></div>
+      <div>Idioms còn lại: <strong>${state.data.idioms.length}</strong></div>
       <div>Tổng mục còn trong kho: <strong>${totalEntries}</strong></div></div>
     <div class="button-stack" style="margin-top:22px">
       <button class="button button-primary" data-action="review-setup" type="button" ${totalEntries < 2 ? "disabled" : ""}>Ôn lượt mới</button>
@@ -1113,7 +1304,7 @@ function recordCorrect(item) {
   record.delete_after = target;
   const deleted = record.correct_count >= target;
   if (deleted) {
-    const collection = item.kind === "word" ? state.data.words : state.data.phrasal_verbs;
+    const collection = entryCollection(item.kind);
     const index = collection.indexOf(record);
     if (index >= 0) collection.splice(index, 1);
   }
@@ -1140,6 +1331,10 @@ function createChoiceOptions(item, allLabels, focus) {
 // Bắt đầu lượt ôn với phạm vi, nội dung và số mục người dùng chọn.
 function beginReview(mode, requestedAmount, scope, focus) {
   const pool = makeReviewPool(scope, focus);
+  if (focus === "cloze" && mode !== "type") {
+    window.alert("Kiểu điền khuyết collocations và idioms dùng hình thức tự nhập đáp án.");
+    return;
+  }
   if (pool.length < 2) {
     window.alert("Phạm vi và nội dung đã chọn cần ít nhất 2 mục để bắt đầu ôn.");
     state.screen = "setup";
@@ -1153,8 +1348,8 @@ function beginReview(mode, requestedAmount, scope, focus) {
     render();
     return;
   }
-  // Khi ôn định nghĩa, chỉ lấy một bản ghi cho mỗi nghĩa khác nhau trong lượt.
-  const questionPool = focus === "definition" ? uniqueDefinitionPool(pool) : pool;
+  // Khi câu hỏi hiển thị định nghĩa, không lặp định nghĩa trong cùng lượt.
+  const questionPool = focus === "connector" ? pool : uniqueDefinitionPool(pool);
   const amount = Math.min(requestedAmount, questionPool.length);
   const rows = randomSample(questionPool, amount).map((item, index) => ({
     ...item,
@@ -1202,7 +1397,7 @@ function beginReview(mode, requestedAmount, scope, focus) {
   } else if (mode === "match") {
     // Các định nghĩa bên phải giữ bản ghi riêng để cộng đúng bộ đếm của định nghĩa được ghép.
     state.review.rightItems = randomSample(rows, rows.length);
-    state.review.note = "Nối từ hoặc phrasal verb với định nghĩa phù hợp.";
+    state.review.note = "Nối mục từ hoặc cụm với định nghĩa phù hợp.";
   } else if (mode === "choice") {
     state.review.questions = rows.map((item) => ({ ...item, options: createChoiceOptions(item, availableLabels, focus) }));
     state.review.note = "Chọn một trong bốn đáp án khác nhau.";
@@ -1210,7 +1405,8 @@ function beginReview(mode, requestedAmount, scope, focus) {
     state.review.questions = rows;
     state.review.note = focus === "connector"
       ? "Đọc phrasal verb rồi nhập một từ nối đi kèm."
-      : "Đọc định nghĩa rồi nhập từ hoặc phrasal verb.";
+      : focus === "cloze" ? "Đọc định nghĩa và cụm bị khuyết, rồi nhập từ gốc."
+        : "Đọc định nghĩa rồi nhập từ hoặc phrasal verb.";
   }
 
   state.screen = "review";
@@ -1317,7 +1513,11 @@ function submitTypedAnswer(form) {
   const guess = String(new FormData(form).get("answer") ?? "").trim();
   if (!guess) return;
   const acceptedAnswers = review.focus === "connector" ? question.connectors : [question.answer];
-  const accepted = acceptedAnswers.some((answer) => wordKey(answer) === wordKey(guess));
+  const accepted = acceptedAnswers.some((answer) => {
+    if (review.focus === "connector") return wordKey(answer) === wordKey(guess);
+    if (question.kind === "word" || review.focus === "cloze") return typedWordMatches(guess, answer);
+    return wordKey(answer) === wordKey(guess);
+  });
   if (accepted) {
     const progress = recordCorrect(question);
     review.correct += 1;
@@ -1347,7 +1547,7 @@ function submitChoiceAnswer(answer) {
   }
 }
 
-// Xuất hai kho và thiết lập dưới dạng JSON tương thích với bản Python.
+// Xuất toàn bộ bốn kho cùng thiết lập dưới dạng một file JSON.
 function exportData() {
   const json = JSON.stringify(state.data, null, 2);
   const file = new Blob([json], { type: "application/json;charset=utf-8" });
@@ -1398,7 +1598,7 @@ appRoot.addEventListener("click", (event) => {
     const collection = entryCollection(kind);
     const entry = collection[index];
     if (!entry) return;
-    const title = kind === "word" ? entry.word : entry.phrasal_verb;
+    const title = kind === "word" ? entry.word : kind === "phrasal" ? entry.phrasal_verb : entry.phrase;
     if (!window.confirm(`Xóa mục “${title}”${entry.definition ? ` — ${entry.definition}` : ""}? Nếu đang đăng nhập, thao tác này sẽ đồng bộ lên kho dùng chung.`)) return;
     collection.splice(index, 1);
     if (!saveData()) return;
@@ -1408,8 +1608,9 @@ appRoot.addEventListener("click", (event) => {
     state.screen = "manage";
     render();
   } else if (action === "review-setup") {
-    if (state.data.words.length + state.data.phrasal_verbs.length < 2) {
-      window.alert("Cần ít nhất 2 mục đã lưu trong hai kho để bắt đầu ôn.");
+    if (state.data.words.length + state.data.phrasal_verbs.length
+      + state.data.collocations.length + state.data.idioms.length < 2) {
+      window.alert("Cần ít nhất 2 mục đã lưu để bắt đầu ôn.");
       return;
     }
     state.setupScope = state.data.settings.review_scope;
@@ -1426,6 +1627,10 @@ appRoot.addEventListener("click", (event) => {
     const scope = document.getElementById("review-scope").value;
     const focus = scope === "words" ? "definition" : document.getElementById("review-focus").value;
     beginReview(button.dataset.mode, requested, scope, focus);
+  } else if (action === "add-related") {
+    appendRelatedEntry(button.dataset.kind);
+  } else if (action === "remove-related") {
+    button.closest("[data-related-entry]")?.remove();
   } else if (action === "select-left") {
     state.review.selectedLeftId = state.review.selectedLeftId === button.dataset.id ? null : button.dataset.id;
     if (state.review.selectedLeftId && state.review.selectedRightId) checkMatchingPair();
@@ -1458,7 +1663,9 @@ appRoot.addEventListener("click", (event) => {
 appRoot.addEventListener("change", (event) => {
   if (event.target.id === "review-scope") {
     state.setupScope = event.target.value;
-    if (state.setupScope === "words") state.setupFocus = "definition";
+    const availableKinds = kindsForScope(state.setupScope);
+    if (state.setupFocus === "connector" && !availableKinds.includes("phrasal")) state.setupFocus = "definition";
+    if (state.setupFocus === "cloze" && !availableKinds.some((kind) => kind === "collocation" || kind === "idiom")) state.setupFocus = "definition";
     renderReviewSetup();
   } else if (event.target.id === "review-focus") {
     state.setupFocus = event.target.value;
@@ -1479,7 +1686,20 @@ appRoot.addEventListener("submit", (event) => {
       window.alert("Nhập từ, định nghĩa và số lần đúng hợp lệ từ 1 đến 10000.");
       return;
     }
+    // Mỗi collocation và idiom được lưu thành một mục độc lập gắn với từ gốc.
+    const collocations = collectRelatedEntries(event.target, "collocation", word);
+    if (!collocations.valid) {
+      window.alert(collocations.error);
+      return;
+    }
+    const idioms = collectRelatedEntries(event.target, "idiom", word);
+    if (!idioms.valid) {
+      window.alert(idioms.error);
+      return;
+    }
     state.data.words.push({ word, definition, vietnamese_meaning, correct_count: 0, delete_after: target });
+    state.data.collocations.push(...collocations.entries);
+    state.data.idioms.push(...idioms.entries);
     if (!saveData()) return;
     state.notice = `Đã lưu định nghĩa cho “${word}”.`;
     state.noticeType = "success";
@@ -1512,18 +1732,25 @@ appRoot.addEventListener("submit", (event) => {
     }
     const rawTerm = String(formData.get("term") ?? "").trim();
     const term = kind === "word" ? capitalizeInitial(rawTerm) : rawTerm;
+    const headword = kind === "collocation" || kind === "idiom"
+      ? capitalizeInitial(formData.get("headword")) : "";
     const definition = String(formData.get("definition") ?? "").trim();
     const vietnamese_meaning = String(formData.get("vietnamese_meaning") ?? "").trim();
     const delete_after = positiveInteger(formData.get("delete_after"), 0);
     const connectors = kind === "phrasal" ? normalizeConnectors(formData.get("connectors")) : null;
-    if (!term || !definition || !delete_after || delete_after > 10000 || (kind === "phrasal" && !connectors.length)) {
-      window.alert("Kiểm tra lại từ/cụm, định nghĩa, từ nối và ngưỡng tự xóa (1–10000).");
+    if (!term || !definition || !delete_after || delete_after > 10000
+      || (kind === "phrasal" && !connectors.length)
+      || ((kind === "collocation" || kind === "idiom") && !containsWholeTerm(term, headword))) {
+      window.alert("Kiểm tra từ/cụm, từ gốc, định nghĩa, từ nối và ngưỡng tự xóa (1–10000).");
       return;
     }
     if (kind === "word") entry.word = term;
-    else {
+    else if (kind === "phrasal") {
       entry.phrasal_verb = term;
       entry.connectors = connectors;
+    } else {
+      entry.phrase = term;
+      entry.word = headword;
     }
     entry.definition = definition;
     entry.vietnamese_meaning = vietnamese_meaning;
@@ -1575,25 +1802,25 @@ appRoot.addEventListener("input", (event) => {
     : "Bạn có thể lưu cùng một từ với nhiều định nghĩa.";
 });
 
-// Nhập JSON từ bản desktop hoặc điện thoại khác; dữ liệu nhập sẽ thay hai kho hiện tại.
+// Nhập JSON từ thiết bị khác; dữ liệu nhập sẽ thay toàn bộ bốn kho hiện tại.
 importInput.addEventListener("change", async () => {
   const file = importInput.files?.[0];
   if (!file) return;
   try {
     const raw = JSON.parse(await file.text());
-    if (!raw || (!Array.isArray(raw.words) && !Array.isArray(raw.phrasal_verbs))) {
-      throw new Error("File cần có danh sách words hoặc phrasal_verbs.");
+    if (!raw || !["words", "phrasal_verbs", "collocations", "idioms"].some((key) => Array.isArray(raw[key]))) {
+      throw new Error("File cần có ít nhất một danh sách từ, phrasal verbs, collocations hoặc idioms.");
     }
     const imported = normalizeData(raw);
-    const total = imported.words.length + imported.phrasal_verbs.length;
-    if (!window.confirm(`Thay kho hiện tại bằng ${imported.words.length} mục từ vựng và ${imported.phrasal_verbs.length} phrasal verbs từ file ${file.name}?`)) {
+    const total = imported.words.length + imported.phrasal_verbs.length + imported.collocations.length + imported.idioms.length;
+    if (!window.confirm(`Thay kho hiện tại bằng ${imported.words.length} mục từ vựng, ${imported.phrasal_verbs.length} phrasal verbs, ${imported.collocations.length} collocations và ${imported.idioms.length} idioms từ file ${file.name}?`)) {
       importInput.value = "";
       return;
     }
     state.data = imported;
     if (!saveData()) return;
     state.screen = "home";
-    state.notice = `Đã nhập ${total} mục: ${imported.words.length} từ vựng và ${imported.phrasal_verbs.length} phrasal verbs.`;
+    state.notice = `Đã nhập ${total} mục: ${imported.words.length} từ vựng, ${imported.phrasal_verbs.length} phrasal verbs, ${imported.collocations.length} collocations và ${imported.idioms.length} idioms.`;
     state.noticeType = "success";
     render();
   } catch (error) {

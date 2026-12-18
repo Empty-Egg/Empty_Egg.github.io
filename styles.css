@@ -254,6 +254,11 @@ h1 { margin: 6px 0 7px; font-size: clamp(25px, 6vw, 35px); line-height: 1.12; le
   .card { padding: 15px; }
 }
 
+@media (max-width: 480px) {
+  .related-group-heading { align-items: stretch; flex-direction: column; }
+  .related-group-heading .button { width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }
@@ -333,6 +338,20 @@ body {
 .form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .form-actions .button { min-width: 135px; }
 
+/* Nhóm collocation và idiom thành các thẻ con rõ ràng trong biểu mẫu từ vựng. */
+.related-editor { display: grid; gap: 15px; margin-top: 8px; padding: 16px; border: 1px solid #cfe2dd; border-radius: 19px; background: linear-gradient(145deg, #f7fbfa, #edf8f5); }
+.related-editor-title { display: grid; gap: 5px; }
+.related-editor-title > strong { font-size: 16px; }
+.related-editor-title .subtitle { font-size: 13px; }
+.related-editor-group { display: grid; gap: 9px; }
+.related-group-heading, .related-entry-heading { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.related-group-heading > strong, .related-entry-heading > strong { font-size: 14px; }
+.related-entry-list { display: grid; gap: 10px; }
+.related-entry { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.related-entry .field { margin: 10px 0; }
+.related-entry .field:last-child { margin-bottom: 0; }
+.related-remove { min-height: 38px; padding: 7px 10px; font-size: 12px; }
+
 /* Thẻ quản lý giữ từng định nghĩa riêng, kể cả các từ bị trùng nhau. */
 .manage-toolbar, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .manage-toolbar { margin: 3px 0 19px; color: var(--muted); font-size: 13px; }
@@ -351,6 +370,9 @@ body {
 .entry-translation span, .entry-definition > span, .entry-connectors span { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: 0.02em; }
 .entry-translation strong, .entry-connectors strong { overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
 .entry-translation-empty { display: block; color: #728580; background: #f4f7f6; font-size: 12px; }
+.entry-source-word { display: grid; gap: 4px; margin-bottom: 9px; padding: 10px 11px; border-radius: 12px; background: #f1f5ff; }
+.entry-source-word span { color: var(--muted); font-size: 11px; font-weight: 750; }
+.entry-source-word strong { overflow-wrap: anywhere; font-size: 14px; }
 .entry-definition { margin: 12px 0; }
 .entry-definition p { margin: 5px 0 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
 .entry-connectors { margin-top: 10px; background: #f1f5ff; }
@@ -365,6 +387,7 @@ body {
 .setup-card { display: grid; gap: 5px; }
 .review-mode-heading { display: grid; gap: 5px; margin: 8px 0 4px; }
 .review-mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin-bottom: 16px; }
+.review-mode-grid.single-mode-grid { grid-template-columns: minmax(0, 1fr); }
 .review-mode-button { min-height: 86px; justify-content: flex-start; gap: 11px; padding: 13px; text-align: left; }
 .review-mode-button > span:last-child { display: grid; gap: 4px; }
 .review-mode-button strong { font-size: 14px; }
@@ -374,6 +397,9 @@ body {
 /* Nghĩa tiếng Việt và định nghĩa nằm trên hai hàng riêng trong phần đáp án. */
 .review-card { border-color: #d6e7e3; background: linear-gradient(135deg, #fff, #f7fbfa); }
 .review-card .definition-text { font-size: clamp(19px, 4vw, 25px); }
+.cloze-review-card .definition-text { padding: 7px 11px; border: 1px dashed #98c8bd; border-radius: 12px; background: #f1faf7; letter-spacing: 0.025em; }
+.cloze-definition { display: grid; gap: 5px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); line-height: 1.5; }
+.cloze-definition strong { color: var(--muted); font-size: 12px; }
 .answer-feedback { gap: 11px; }
 .answer-feedback-details { gap: 0; }
 .answer-line { display: grid; grid-template-columns: minmax(110px, 145px) minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid rgba(35, 91, 78, 0.1); }

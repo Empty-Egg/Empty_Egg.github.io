@@ -33,13 +33,16 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 ## Tính năng
 
 - Thêm cùng một từ với nhiều định nghĩa; mỗi mục từ + định nghĩa có bộ đếm và ngưỡng xóa riêng.
+- Từ có nhãn loại từ ở cuối như `run (v)` vẫn được chấm đúng nếu nhập `run`; phần đáp án luôn hiện nguyên nhãn đã lưu.
 - Mỗi định nghĩa có thể có nghĩa tiếng Việt riêng; sau câu ôn, ứng dụng hiện nghĩa tiếng Việt trước định nghĩa nếu người dùng đã nhập.
 - Các mục cũ chưa có trường nghĩa tiếng Việt sẽ để trống cho đến khi bạn bổ sung ở **Quản lý kho → Chỉnh sửa**.
+- Trong biểu mẫu thêm từ, nút **Thêm collocation** và **Thêm idiom** mở các ô nhập cụm và định nghĩa. Mỗi mục có bộ đếm và ngưỡng xóa riêng; cụm phải chứa từ gốc để tạo câu điền khuyết.
 - Thêm phrasal verbs trong màn riêng, gồm cụm, định nghĩa, một hoặc nhiều từ nối và ngưỡng xóa riêng cho từng định nghĩa.
-- Trang **Quản lý kho** cho phép sửa hoặc xóa từng định nghĩa từ vựng và từng phrasal verb, kể cả các mục trùng từ/cụm.
-- Chọn ôn riêng từ vựng, riêng phrasal verbs hoặc cả hai kho. Khi chọn ôn từ nối, ứng dụng lấy các mục phrasal verbs.
+- Trang **Quản lý kho** cho phép sửa hoặc xóa từng từ, phrasal verb, collocation và idiom, kể cả các mục trùng từ/cụm.
+- Chọn ôn riêng từ vựng, riêng phrasal verbs, riêng collocations và idioms, từ vựng cùng phrasal verbs, hoặc toàn bộ kho.
 - Ôn định nghĩa bằng cách nối cặp, xem định nghĩa rồi nhập từ/cụm, hoặc trắc nghiệm bốn lựa chọn.
 - Ôn từ nối bằng cách nối phrasal verb với connector, xem phrasal verb rồi nhập connector, hoặc trắc nghiệm bốn connector không trùng nhau.
+- Ôn collocations và idioms theo định nghĩa; hoặc chọn **Điền khuyết collocations / idioms** để xem định nghĩa cùng cụm bị che từ gốc rồi tự nhập từ đó.
 - Ở kiểu nối connector, mỗi phrasal verb có một thẻ ở cột từ nối; connector trùng được lặp thành thẻ riêng để số thẻ hai cột luôn bằng nhau.
 - Trong lúc nối cặp, các thẻ giữ nguyên vị trí khi chọn; với cụm trùng động từ, tên cụm nằm trên định nghĩa.
 - Khi ôn connector, ứng dụng che connector khỏi cụm được hiển thị để tránh lộ đáp án; cụm gốc vẫn được giữ nguyên trong kho.
@@ -48,20 +51,20 @@ Nếu Chrome không hiện lựa chọn cài, hãy kiểm tra trang đang dùng 
 - Một connector có thể ghép với nhiều phrasal verbs; câu trả lời được chấp nhận nếu khớp bất kỳ từ nối nào đã lưu cho cụm.
 - Sau mỗi câu ôn, ứng dụng hiện nghĩa tiếng Việt riêng của mục rồi đến định nghĩa; bỏ qua dòng nghĩa Việt nếu để trống. Cả câu đúng lẫn câu sai đều giữ lời giải trên màn hình đến khi người học bấm **Câu tiếp theo**; không còn tự chuyển theo thời gian. Câu sai không tăng bộ đếm đúng.
 - Từ vựng được tự viết hoa ký tự đầu khi nạp kho, thêm mới hoặc chỉnh sửa; phần còn lại của từ được giữ nguyên.
-- Trang **Quản lý kho** có ô tìm kiếm và nút sửa/xóa riêng cho từng định nghĩa hoặc phrasal verb. Khi sửa, bộ đếm đúng hiện tại được giữ nguyên.
-- Cần ít nhất 2 mục đã lưu trong hai kho để vào phần ôn. Trắc nghiệm định nghĩa cần 4 đáp án khác nhau; trắc nghiệm connector cần 4 từ nối khác nhau.
-- Từ và thiết lập luôn được lưu cục bộ; sau khi cấu hình Supabase và đăng nhập, kho được đồng bộ theo tài khoản giữa trình duyệt máy tính và điện thoại. Bản Python độc lập chưa tự đồng bộ cloud.
+- Trang **Quản lý kho** có ô tìm kiếm và nút sửa/xóa riêng cho từng mục trong cả bốn kho. Khi sửa, bộ đếm đúng hiện tại được giữ nguyên.
+- Cần ít nhất 2 mục đã lưu trong bốn kho để vào phần ôn. Trắc nghiệm định nghĩa cần 4 đáp án khác nhau; trắc nghiệm connector cần 4 từ nối khác nhau.
+- Từ, phrasal verbs, collocations, idioms và thiết lập luôn được lưu cục bộ; sau khi cấu hình Supabase và đăng nhập, toàn bộ kho được đồng bộ theo tài khoản giữa trình duyệt máy tính và điện thoại. Bản Python độc lập chưa tự đồng bộ cloud.
 - Để đưa từ máy tính sang Android, chép file `E:\Tuan\Apps\TuVungTiengAnh\vocabulary.json` vào điện thoại (ví dụ thư mục Downloads), rồi dùng nút **Nhập kho từ** và chọn file đó.
-- Để đưa từ Android sang máy tính, dùng **Xuất kho từ**, sao lưu file cũ rồi chép file tải về thành `vocabulary.json` trong thư mục bản Python khi ứng dụng Python đã đóng.
+- Để đưa từ Android sang máy tính, dùng **Xuất kho từ**. Bản Python độc lập hiện chưa có màn hình ôn collocation/idiom; hãy dùng web/PWA cùng tài khoản cloud để giữ và ôn đủ cả bốn kho.
 
 ## Các file chính
 
 - `index.html`: khung ứng dụng và metadata cài đặt.
 - `styles.css`: màu sắc, bố cục, thẻ nội dung và nút được tối ưu cho máy tính lẫn màn hình điện thoại.
-- `app.js`: lưu hai kho dữ liệu, nghĩa tiếng Việt riêng theo mục, đăng nhập/đồng bộ Supabase, quản lý sửa/xóa, xử lý các dạng luyện tập và nhập/xuất JSON.
+- `app.js`: chuẩn hóa và lưu bốn kho dữ liệu, chấm nhãn loại từ, nhập/sửa/xóa collocation và idiom, xử lý các dạng ôn, đăng nhập/đồng bộ Supabase và nhập/xuất JSON. Các hàm mới có chú thích tiếng Việt theo từng bước xử lý.
 - `cloud-config.js`: chứa URL dự án và khóa công khai của Supabase; điền cấu hình trước khi đăng tải website.
 - `initial-data.js`: bộ dữ liệu khởi tạo được sao chép từ `TuVungTiengAnh/vocabulary.json`; nạp một lần trên thiết bị mới nếu kho cục bộ đang trống. Khi đăng nhập tài khoản đã có kho cloud, dữ liệu cloud được ưu tiên.
 - `supabase_setup.sql`: tạo bảng dữ liệu và chính sách RLS giới hạn mỗi tài khoản vào kho của chính mình.
 - `manifest.webmanifest`: tên, màu và icon khi cài lên màn hình chính.
-- `service-worker.js`: lưu file giao diện để dùng ngoại tuyến; phiên bản cache v14 để thiết bị nhận giao diện và tính năng mới.
+- `service-worker.js`: lưu file giao diện để dùng ngoại tuyến; phiên bản cache v15 để thiết bị nhận giao diện và tính năng mới.
 - `generate_icons.py`: mã nguồn tạo hai icon PNG bằng thư viện chuẩn Python.
